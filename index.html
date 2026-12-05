@@ -7,6 +7,12 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <title>Navigatore Vela</title>
+<meta name="description" content="Posizione, velocità e rotta sulla carta nautica, waypoint, vento e onde, direttamente sullo smartphone.">
+<meta name="apple-mobile-web-app-title" content="Navigatore">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png">
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
 <style>
 :root{--bg:#0b2540;--panel:rgba(11,37,64,.985);--solid:#0b2540;--ink:#f2f6fa;--dim:#9fb4c8;--acc:#ffb703;--ok:#7bd88f;--bad:#ff6b6b;--wp:#c77dff}
@@ -118,6 +124,8 @@ label.tg input{flex:none;min-height:auto;width:22px;height:22px}
 .wquota .qv{flex:none;min-width:8.5em;text-align:right;color:var(--ink)}
 .qbar{flex:1;height:7px;border-radius:4px;background:rgba(255,255,255,.15);overflow:hidden}
 .qbar i{display:block;height:100%;border-radius:4px}
+select.sel{font:16px system-ui;min-height:46px;border-radius:10px;border:1px solid var(--dim);background:rgba(255,255,255,.06);color:var(--ink);padding:0 10px;flex:1 1 160px}
+select.sel option{color:#000}
 .sec{font-size:13px;font-weight:700;color:var(--dim);margin:14px 0 6px}
 </style>
 </head>
@@ -156,6 +164,7 @@ label.tg input{flex:none;min-height:auto;width:22px;height:22px}
   <button id="gpx">GPX</button>
   <button id="csv">CSV</button>
   <button id="clear">Cancella</button>
+  <button id="setBtn">Impostazioni</button>
   <a class="btn" id="manual" href="manuale.pdf" target="_blank" rel="noopener">Manuale</a>
 </div>
 </nav>
@@ -171,6 +180,20 @@ label.tg input{flex:none;min-height:auto;width:22px;height:22px}
   <div class="wscale" id="wScale"></div>
   <div class="wstat" id="wStat"></div>
   <div class="wquota" id="wQuota" aria-live="polite"></div>
+</div>
+
+<div class="sheet" id="setSheet">
+  <h2>Impostazioni <button id="setClose">Chiudi</button></h2>
+  <div class="sec">Registrazione della rotta</div>
+  <div class="coord show"><label for="logSel" style="align-self:center;font-size:15px">Salva un punto</label><select id="logSel" class="sel"></select></div>
+  <p class="hint" id="logHint"></p>
+  <div class="sec">Carte nautiche MBTiles</div>
+  <p class="hint">Carica carte raster in formato <b>.mbtiles</b> (lo stesso che usa OpenCPN): restano salvate nel telefono e funzionano anche senza rete. Vanno sopra la carta di base; le zone non coperte mostrano la carta normale.</p>
+  <div class="row"><button id="chAdd">Carica carta .mbtiles</button><input type="file" id="chFile" accept=".mbtiles,application/vnd.mapbox-vector-tile,application/x-sqlite3,application/octet-stream" hidden></div>
+  <p class="hint" id="chStat" aria-live="polite"></p>
+  <ul id="chList"></ul>
+  <label class="tg" style="margin-top:10px"><input type="checkbox" id="seaOn" checked> Simboli OpenSeaMap sopra le carte (boe, fari…)</label>
+  <p class="hint" id="chStore"></p>
 </div>
 
 <div class="sheet" id="sheet">
@@ -218,14 +241,15 @@ label.tg input{flex:none;min-height:auto;width:22px;height:22px}
 const KN = 1.943844;             // m/s -> nodi
 const R_NM = 3440.065;           // raggio terrestre in miglia nautiche
 const ARRIVE_NM = 0.05;          // raggio di arrivo al waypoint
-const LOG_MS = 10000;            // intervallo di registrazione della rotta (10 secondi)
+let logMs = 10000;               // intervallo di registrazione della rotta (impostabile: 1–60 s)
+try { const v = +localStorage.getItem('vela-logms'); if ([1,2,5,10,30,60].includes(v / 1000)) logMs = v; } catch(e) {}
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
 // --- Mappa: OpenStreetMap + simboli nautici OpenSeaMap ---
 const map = L.map('map', {zoomControl:false, attributionControl:true, tapHold:true}).setView([42.0, 12.0], 6);
 L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {maxZoom:19, attribution:'© OpenStreetMap'}).addTo(map);
-L.tileLayer('https://tiles.openseamap.org/seamark/{z}/{x}/{y}.png', {maxZoom:18, attribution:'© OpenSeaMap'}).addTo(map);
+const seaLayer = L.tileLayer('https://tiles.openseamap.org/seamark/{z}/{x}/{y}.png', {maxZoom:18, attribution:'© OpenSeaMap', zIndex:10}).addTo(map);
 // Scala in miglia nautiche (1 NM = 1852 m), con lo stesso aspetto della scala di Leaflet
 const NMScale = L.Control.extend({
   options:{position:'bottomleft', maxWidth:120},
@@ -446,10 +470,10 @@ function onPos(p){
   $('lat').textContent = dm(now.lat, 'N', 'S');
   $('lon').textContent = dm(now.lon, 'E', 'W');
 
-  // Registrazione rotta: un punto ogni LOG_MS (10 s), scartando i fix poco precisi
+  // Registrazione rotta: un punto ogni logMs (scelto nelle Impostazioni), scartando i fix poco precisi
   if (!p.synthetic && watchId != null && c.accuracy < 50) {
     const prev = track[track.length - 1];
-    if (!prev || now.t - prev.t >= LOG_MS - 500) {
+    if (!prev || now.t - prev.t >= logMs - Math.min(500, logMs * 0.2)) {
       // somma la distanza solo per spostamenti reali (> ~6 m), così all'ancora il rumore GPS non conta
       if (prev && distNM(prev, now) > 0.0035) dist += distNM(prev, now);
       track.push({lat:+now.lat.toFixed(6), lon:+now.lon.toFixed(6), t:now.t,
@@ -488,7 +512,7 @@ function onErr(e){
 }
 
 function updStats(){
-  const rec = watchId != null ? '<span style="color:var(--bad)">●</span> Registro ogni 10 s' : 'Registrazione ferma';
+  const rec = watchId != null ? `<span style="color:var(--bad)">●</span> Registro ogni ${logMs / 1000} s` : 'Registrazione ferma';
   $('fabRec').classList.toggle('on', watchId != null);
   $('stats').innerHTML = `${rec}<br>Punti ${track.length}<br>Distanza ${dist.toFixed(2)} NM<br>Vmax ${vmax.toFixed(1)} kn<br>Tempo ${t0 ? fmtTime(Date.now() - t0) : '0:00:00'}`;
 }
@@ -1019,6 +1043,155 @@ map.on('click', e => {
   wClickT = setTimeout(() => setSel(e.latlng.lat, e.latlng.lng), 300);
 });
 setInterval(updWx, 60e3);
+
+// ================= IMPOSTAZIONI: intervallo di registrazione e carte MBTiles =================
+const LOG_OPTS = [1, 2, 5, 10, 30, 60];
+$('logSel').innerHTML = LOG_OPTS.map(v => `<option value="${v}">ogni ${v} ${v === 1 ? 'secondo' : 'secondi'}</option>`).join('');
+$('logSel').value = String(logMs / 1000);
+function updLogHint(){
+  const s = logMs / 1000, perH = 3600 / s, kb = perH * 0.085;   // ~85 byte per punto salvato
+  const hours = Math.floor(4500 / kb);
+  $('logHint').textContent = `Circa ${Math.round(perH)} punti all'ora (${Math.round(kb)} KB). La memoria dell'app basta per circa ${hours > 999 ? 'oltre 1000' : hours} ore di traccia: ` +
+    (s <= 2 ? 'con intervalli così brevi esporta e cancella la traccia dopo ogni uscita.' : 'esporta il GPX a fine uscita per conservarla.');
+}
+$('logSel').onchange = e => { logMs = +e.target.value * 1000; try { localStorage.setItem('vela-logms', String(logMs)); } catch(x) {} updLogHint(); updStats(); };
+updLogHint();
+
+// ---- Carte MBTiles: file salvati nel telefono (IndexedDB), letti con sql.js, disegnati come tile raster ----
+const SQLJS = 'https://cdn.jsdelivr.net/npm/sql.js@1.15.2/dist/';
+let sqlReady = null;
+function loadSql(){
+  if (sqlReady) return sqlReady;
+  sqlReady = new Promise((ok, ko) => {
+    const sc = document.createElement('script'); sc.src = SQLJS + 'sql-wasm.js';
+    sc.onload = () => initSqlJs({locateFile: f => SQLJS + f}).then(ok, ko);
+    sc.onerror = () => { sqlReady = null; ko(new Error('Non riesco a scaricare il lettore delle carte: serve la rete la prima volta.')); };
+    document.head.appendChild(sc);
+  });
+  return sqlReady;
+}
+function idb(){
+  return new Promise((ok, ko) => {
+    const r = indexedDB.open('vela-charts', 1);
+    r.onupgradeneeded = () => r.result.createObjectStore('charts', {keyPath:'id'});
+    r.onsuccess = () => ok(r.result); r.onerror = () => ko(r.error);
+  });
+}
+async function idbDo(mode, fn){
+  const db = await idb();
+  return new Promise((ok, ko) => { const tx = db.transaction('charts', mode), st = tx.objectStore('charts'), r = fn(st);
+    tx.oncomplete = () => ok(r && r.result); tx.onerror = () => ko(tx.error); tx.onabort = () => ko(tx.error); });
+}
+const charts = new Map();   // id -> {meta, db, layer}
+let seaOn = true;
+try { seaOn = localStorage.getItem('vela-sea') !== '0'; } catch(e) {}
+
+const MBLayer = L.GridLayer.extend({
+  createTile(c, done){
+    const img = document.createElement('img'); img.alt = '';
+    const db = this.options.db, y = (1 << c.z) - 1 - c.y;   // MBTiles usa righe TMS (dal basso)
+    let data = null;
+    try { const st = db.prepare('SELECT tile_data FROM tiles WHERE zoom_level=? AND tile_column=? AND tile_row=?');
+      st.bind([c.z, c.x, y]); if (st.step()) data = st.get()[0]; st.free(); } catch(e) {}
+    if (!data) { img.src = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7'; setTimeout(() => done(null, img), 0); return img; }
+    const url = URL.createObjectURL(new Blob([data], {type:this.options.mime}));
+    img.onload = () => { URL.revokeObjectURL(url); done(null, img); };
+    img.onerror = () => { URL.revokeObjectURL(url); done(null, img); };
+    img.src = url; return img;
+  }
+});
+function readMeta(db, fallbackName){
+  const m = {};
+  try { const r = db.exec('SELECT name, value FROM metadata'); (r[0]?.values || []).forEach(([k, v]) => m[k] = v); } catch(e) {}
+  const z = db.exec('SELECT MIN(zoom_level), MAX(zoom_level) FROM tiles')[0]?.values[0] || [];
+  if (z[0] == null) throw new Error('Il file non contiene tile.');
+  const fmt = String(m.format || '').toLowerCase() || (() => {   // senza metadato: guarda i primi byte della prima tile
+    const b = db.exec('SELECT tile_data FROM tiles LIMIT 1')[0].values[0][0];
+    return b[0] === 0x89 ? 'png' : b[0] === 0xff ? 'jpg' : b[0] === 0x52 ? 'webp' : 'pbf';
+  })();
+  if (!['png', 'jpg', 'jpeg', 'webp'].includes(fmt)) throw new Error('Questa carta è vettoriale (' + fmt + '): servono carte raster PNG, JPG o WebP.');
+  let bounds = (m.bounds || '').split(',').map(Number);
+  if (bounds.length !== 4 || bounds.some(isNaN)) {   // calcola i confini dalle tile del livello più dettagliato
+    const r = db.exec(`SELECT MIN(tile_column), MAX(tile_column), MIN(tile_row), MAX(tile_row) FROM tiles WHERE zoom_level=${z[1]}`)[0].values[0];
+    const n = 2 ** z[1], lon = x => x / n * 360 - 180, lat = t => { const y = n - t; return 180 / Math.PI * Math.atan(Math.sinh(Math.PI * (1 - 2 * y / n))); };
+    bounds = [lon(r[0]), lat(r[2]), lon(r[1] + 1), lat(r[3] + 1)];
+  }
+  return {name:String(m.name || fallbackName).slice(0, 80), fmt, minz:+z[0], maxz:+z[1], bounds, attribution:m.attribution ? String(m.attribution).slice(0, 120) : ''};
+}
+async function openChart(rec){
+  const SQL = await loadSql();
+  const db = new SQL.Database(new Uint8Array(await rec.blob.arrayBuffer()));
+  const meta = rec.meta || readMeta(db, rec.name);
+  const b = meta.bounds, layer = new MBLayer({db, mime:'image/' + (meta.fmt === 'jpg' ? 'jpeg' : meta.fmt),
+    minNativeZoom:meta.minz, maxNativeZoom:meta.maxz, minZoom:Math.max(0, meta.minz - 2), maxZoom:19, zIndex:5, tileSize:256,
+    bounds:L.latLngBounds([b[1], b[0]], [b[3], b[2]])});
+  charts.set(rec.id, {rec, meta, db, layer});
+  if (rec.on !== false) layer.addTo(map);
+  return meta;
+}
+async function loadCharts(){
+  try {
+    const all = await idbDo('readonly', st => st.getAll());
+    for (const rec of all || []) { try { await openChart(rec); } catch(e) { console.warn('carta non leggibile', rec.name, e); } }
+  } catch(e) {}
+  renderCharts();
+}
+async function addChartFile(f){
+  if (!/\.mbtiles$/i.test(f.name)) { toast('Scegli un file con estensione .mbtiles'); return; }
+  if (f.size > 400 * 1048576) { toast('File troppo grande per il telefono (oltre 400 MB): dividilo in carte più piccole', 4500); return; }
+  $('chStat').textContent = `Carico «${f.name}»…`;
+  try {
+    const SQL = await loadSql();
+    const db = new SQL.Database(new Uint8Array(await f.arrayBuffer()));
+    const meta = readMeta(db, f.name.replace(/\.mbtiles$/i, '')); db.close();
+    const rec = {id:Date.now() + '-' + Math.random().toString(36).slice(2, 7), name:meta.name, size:f.size, added:Date.now(), on:true, meta, blob:f};
+    try { await navigator.storage?.persist?.(); } catch(e) {}
+    await idbDo('readwrite', st => st.put(rec));
+    await openChart(rec);
+    const b = meta.bounds; map.fitBounds([[b[1], b[0]], [b[3], b[2]]]);
+    follow = false; $('follow').classList.remove('on');
+    $('chStat').textContent = ''; toast(`Carta «${meta.name}» aggiunta`);
+  } catch(e) {
+    $('chStat').textContent = 'Impossibile usare questo file: ' + (e.message || 'non è un MBTiles valido') ;
+  }
+  renderCharts();
+}
+async function renderCharts(){
+  const ul = $('chList'), list = [...charts.values()];
+  ul.innerHTML = list.length ? list.map(c => {
+    const on = map.hasLayer(c.layer), mb = (c.rec.size / 1048576).toFixed(c.rec.size > 1e7 ? 0 : 1);
+    return `<li data-id="${esc(c.rec.id)}"><div class="n">${on ? '●' : '○'}</div>
+      <div><div class="t">${esc(c.meta.name)}</div><div class="s">zoom ${c.meta.minz}–${c.meta.maxz} · ${mb} MB · ${esc(c.meta.fmt.toUpperCase())}</div></div>
+      <div class="b"><button data-a="go">Vai</button><button data-a="tog">${on ? 'Nascondi' : 'Mostra'}</button><button data-a="del">✕</button></div></li>`;
+  }).join('') : '<li style="display:block" class="empty">Nessuna carta caricata.</li>';
+  try { const e = await navigator.storage.estimate();
+    $('chStore').textContent = `Spazio usato dall'app: ${(e.usage / 1048576).toFixed(0)} MB su circa ${(e.quota / 1048576 / 1024).toFixed(1)} GB disponibili.`; } catch(e) {}
+}
+$('chList').onclick = async e => {
+  const btn = e.target.closest('button'); if (!btn) return;
+  const id = btn.closest('li').dataset.id, c = charts.get(id); if (!c) return;
+  const a = btn.dataset.a;
+  if (a === 'go') { const b = c.meta.bounds; map.fitBounds([[b[1], b[0]], [b[3], b[2]]]); follow = false; $('follow').classList.remove('on'); closeSet(); }
+  if (a === 'tog') { const on = !map.hasLayer(c.layer); on ? c.layer.addTo(map) : map.removeLayer(c.layer);
+    c.rec.on = on; await idbDo('readwrite', st => st.put(c.rec)); renderCharts(); }
+  if (a === 'del') {
+    if (!btn.dataset.armed) { btn.dataset.armed = 1; btn.textContent = 'Sicuro?'; setTimeout(() => { if (btn.isConnected) { delete btn.dataset.armed; btn.textContent = '✕'; } }, 3000); return; }
+    map.removeLayer(c.layer); try { c.db.close(); } catch(x) {} charts.delete(id);
+    await idbDo('readwrite', st => st.delete(id)); renderCharts();
+  }
+};
+$('chAdd').onclick = () => $('chFile').click();
+$('chFile').onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) addChartFile(f); };
+$('seaOn').checked = seaOn;
+$('seaOn').onchange = e => { seaOn = e.target.checked; try { localStorage.setItem('vela-sea', seaOn ? '1' : '0'); } catch(x) {}
+  seaOn ? seaLayer.addTo(map) : map.removeLayer(seaLayer); };
+if (!seaOn) map.removeLayer(seaLayer);
+
+function openSet(){ renderCharts(); $('setSheet').classList.add('open'); }
+function closeSet(){ $('setSheet').classList.remove('open'); }
+$('setBtn').onclick = openSet;
+$('setClose').onclick = closeSet;
+loadCharts();
 
 // ================= CONDIVISIONE ROTTA =================
 // La rotta viaggia dentro il link (#r=...): nessun server, chiunque abbia il link la vede.
