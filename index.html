@@ -55,6 +55,9 @@ button{font:600 15px system-ui,sans-serif;min-height:46px;padding:0 14px;border:
 #wxSel{border:2px solid #4ea8de;display:flex;align-items:center;gap:8px}
 #wxSel[hidden]{display:none}
 #wxSelTxt{flex:1}
+#wxSel .wxb{display:flex;flex-direction:column;gap:6px}
+#wxRef{pointer-events:auto;min-height:36px;padding:0 10px;box-shadow:none;background:#4ea8de;color:#06243a;font-size:13px}
+#wxRef:disabled{opacity:.6}
 #wxClr{pointer-events:auto;min-height:36px;padding:0 12px;box-shadow:none;background:rgba(255,255,255,.1)}
 a.btn{display:inline-flex;align-items:center;font:600 15px system-ui,sans-serif;min-height:46px;padding:0 14px;border-radius:12px;background:var(--panel);color:var(--ink);box-shadow:0 2px 10px rgba(0,0,0,.35);text-decoration:none}
 button.on{background:var(--acc);color:#0b2540}
@@ -138,7 +141,7 @@ select.sel option{color:#000}
   <div class="box"><div class="lab">Precisione</div><div class="val" id="acc">--</div><div class="unit">metri</div></div>
   <div class="box pos"><span id="lat">--° --.---′</span><span id="lon">--° --.---′</span></div>
   <div class="box wx" id="wxHere"><span class="k">Vento qui</span> avvia il GPS</div>
-  <div class="box wx" id="wxSel" hidden><div id="wxSelTxt"></div><button id="wxClr" aria-label="Togli il punto selezionato">✕</button></div>
+  <div class="box wx" id="wxSel" hidden><div id="wxSelTxt"></div><div class="wxb"><button id="wxRef" aria-label="Aggiorna il meteo di questo punto">Aggiorna</button><button id="wxClr" aria-label="Togli il punto selezionato">✕</button></div></div>
   <div class="box nav" id="nav">
     <div class="wpn" id="navName">→ WP</div>
     <div><div class="lab">DTW</div><div class="v" id="dtw">--</div><div class="unit">NM</div></div>
@@ -1019,12 +1022,48 @@ function updWx(){
   if (!sel) return;
   // il punto scelto segue l'ora dello slider quando il pannello Meteo è aperto, altrimenti mostra il vento attuale
   const live = !windOn || (!wDate && wNow), t = live ? Date.now() : wTime, date = live ? '' : wDate;
-  const v = live ? wxNow(sel.lat, sel.lon) : gridAt('wind', sel.lat, sel.lon, t, date);
-  const o = gridAt('waves', sel.lat, sel.lon, t, date);
+  // dato puntuale scaricato con «Aggiorna»: ha la precedenza sulla griglia e sulla cache
+  const f = selFresh && selFresh.lat === sel.lat && selFresh.lon === sel.lon && selFresh.date === date ? selFresh : null;
+  const v = f && f.wind ? freshAt(f.wind, t) : live ? wxNow(sel.lat, sel.lon) : gridAt('wind', sel.lat, sel.lon, t, date);
+  const o = f && f.waves ? freshAt(f.waves, t) : gridAt('waves', sel.lat, sel.lon, t, date);
+  const upd = f ? ` <span class="t">· aggiornato alle ${new Date(f.fetched).toLocaleTimeString('it-IT', {hour:'2-digit', minute:'2-digit'})}</span>` : '';
   const rel = last ? ` · ${distNM(last, sel).toFixed(1)} NM a ${pad3(bearing(last, sel))}°` : '';
   $('wxSelTxt').innerHTML = `<span class="k">Punto</span>${dm(sel.lat, 'N', 'S')} ${dm(sel.lon, 'E', 'W')}<span class="t">${rel}</span><br>` +
-    `<span class="k">Vento</span>${live || v ? fmtW(v) : 'nessun dato per quest\'ora'}${fmtO(o)}${live ? '' : ` <span class="t">(${wLabel(t)})</span>`}`;
+    `<span class="k">Vento</span>${live || v ? fmtW(v) : 'nessun dato per quest\'ora'}${fmtO(o)}${live ? '' : ` <span class="t">(${wLabel(t)})</span>`}${upd}`;
 }
+// ---- Aggiornamento forzato del punto selezionato: previsione oraria di vento e onde solo per quel punto (2 chiamate) ----
+let selFresh = null, selBusy = false;
+function freshAt(sr, t){
+  let k = 0; sr.times.forEach((x, i) => { if (Math.abs(x - t) < Math.abs(sr.times[k] - t)) k = i; });
+  if (Math.abs(sr.times[k] - t) > 5400e3 || sr.A[k] == null || sr.D[k] == null) return null;
+  return {a:sr.A[k], d:sr.D[k], g:sr.G[k] ?? sr.A[k]};
+}
+async function refreshSel(){
+  if (!sel || selBusy) return;
+  const p = {lat:sel.lat, lon:sel.lon}, live = !windOn || (!wDate && wNow), date = live ? '' : wDate;
+  selBusy = true; $('wxRef').disabled = true; $('wxRef').textContent = '…';
+  const saved = wDate; wDate = date;   // stesso periodo che si sta guardando (oggi o la data scelta)
+  const urls = {wind:meteoUrl('wind', p.lat.toFixed(4), p.lon.toFixed(4)), waves:meteoUrl('waves', p.lat.toFixed(4), p.lon.toFixed(4))};
+  wDate = saved;
+  const res = {lat:p.lat, lon:p.lon, date, fetched:Date.now()};
+  let err = '';
+  await Promise.all(Object.entries(urls).map(async ([kind, u]) => {
+    omCount(1);
+    try {
+      const r = await fetch(u);
+      if (r.status === 429) { wPause = Math.max(wPause, Date.now() + 70e3); throw new Error('limite'); }
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      const h = (await r.json()).hourly, k = kind === 'wind' ? ['wind_speed_10m','wind_direction_10m','wind_gusts_10m'] : ['wave_height','wave_direction','wave_period'];
+      res[kind] = {times:h.time.map(x => x * 1000), A:h[k[0]], D:h[k[1]], G:h[k[2]]};
+    } catch(e) { if (kind === 'wind') err = e.message === 'limite' ? 'limite gratuito raggiunto' : 'nessuna risposta dal servizio'; }
+  }));
+  selBusy = false; $('wxRef').disabled = false; $('wxRef').textContent = 'Aggiorna';
+  if (res.wind || res.waves) { selFresh = res; if (!res.waves) res.waves = null; }
+  if (sel && sel.lat === p.lat && sel.lon === p.lon) updWx();
+  toast(err ? 'Aggiornamento non riuscito: ' + err : 'Meteo del punto aggiornato', 2500);
+  updQuota();
+}
+$('wxRef').onclick = refreshSel;
 const selIcon = L.divIcon({className:'', iconSize:[30,30], iconAnchor:[15,15],
   html:'<svg width="30" height="30" viewBox="0 0 30 30"><circle cx="15" cy="15" r="9" fill="none" stroke="#fff" stroke-width="5"/><circle cx="15" cy="15" r="9" fill="none" stroke="#4ea8de" stroke-width="2.5"/><path d="M15 1v8M15 21v8M1 15h8M21 15h8" stroke="#0b2540" stroke-width="2"/></svg>'});
 function setSel(lat, lon){
