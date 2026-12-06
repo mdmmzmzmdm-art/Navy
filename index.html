@@ -93,14 +93,24 @@ li .b button{min-height:40px;padding:0 10px;font-size:13px}
 .empty{color:var(--dim);font-size:14px;padding:10px 0}
 label.tg{display:flex;align-items:center;gap:8px;font-size:14px;margin-bottom:10px}
 label.tg input{flex:none;min-height:auto;width:22px;height:22px}
-.leaflet-control-attribution{font-size:10px}
+.leaflet-control-attribution{font-size:10px;max-width:calc(100vw - 170px);white-space:normal;line-height:1.3}
+.leaflet-bottom.leaflet-left{bottom:env(safe-area-inset-bottom)}
 .dlg{position:absolute;inset:0;z-index:1300;background:rgba(0,0,0,.55);display:none;align-items:center;justify-content:center;padding:16px}
 .dlg.show{display:flex}
 .dlgbox{background:var(--solid);border-radius:16px;padding:16px;max-width:440px;width:100%;box-shadow:0 8px 30px rgba(0,0,0,.5)}
 .dlgbox h3{font-size:18px;margin-bottom:8px}
 .dlgbox p{font-size:14px;color:var(--dim);margin-bottom:12px;line-height:1.45}
 .dlgbox textarea{width:100%;min-height:90px;font:13px ui-monospace,monospace;border-radius:10px;border:1px solid var(--dim);background:rgba(255,255,255,.06);color:var(--ink);padding:8px;margin-bottom:12px;word-break:break-all}
-.wpanel{position:absolute;left:8px;right:8px;z-index:1000;display:none;padding:8px 10px;text-align:left}
+.wpanel{display:none;padding:10px;text-align:left;border-radius:12px;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.12)}
+.wrow2{flex-wrap:wrap}
+.drawer .wpanel button{width:auto;box-shadow:none}
+.drawer .wpanel .seg button{background:transparent}
+.drawer .wpanel .seg button.on{background:var(--acc)}
+.wchip{position:absolute;left:8px;bottom:calc(env(safe-area-inset-bottom) + 64px);z-index:1000;display:flex;flex-direction:column;gap:5px;align-items:stretch;
+  min-height:auto;padding:7px 10px;border-radius:10px;font-size:12px;font-weight:600;text-align:left;max-width:58vw}
+.wchip[hidden]{display:none}
+.wchipleg{display:flex;align-items:center;gap:4px;font-weight:500;color:var(--dim);font-size:11px}
+.wchipleg i{flex:1;min-width:60px;height:6px;border-radius:3px}
 .wpanel.show{display:block}
 .wrow{display:flex;align-items:center;gap:6px}
 .wrow button{min-height:40px;padding:0 12px}
@@ -129,6 +139,13 @@ label.tg input{flex:none;min-height:auto;width:22px;height:22px}
 .qbar i{display:block;height:100%;border-radius:4px}
 select.sel{font:16px system-ui;min-height:46px;border-radius:10px;border:1px solid var(--dim);background:rgba(255,255,255,.06);color:var(--ink);padding:0 10px;flex:1 1 160px}
 select.sel option{color:#000}
+.aisp{position:absolute;inset:0;z-index:1500;background:var(--solid);display:flex;flex-direction:column;padding:calc(env(safe-area-inset-top) + 8px) 8px calc(env(safe-area-inset-bottom) + 8px)}
+.aisp[hidden]{display:none}
+.aish{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:4px 4px 8px;font-size:16px}
+.aiss{font-size:12px;color:var(--dim);margin-top:2px}
+.aisb{flex:1;border-radius:12px;overflow:hidden;background:#0d2a45}
+.aisb iframe{width:100%;height:100%;border:0;display:block}
+.aisn{font-size:12px;color:var(--dim);margin:8px 4px 0;line-height:1.4}
 .sec{font-size:13px;font-weight:700;color:var(--dim);margin:14px 0 6px}
 </style>
 </head>
@@ -151,6 +168,8 @@ select.sel option{color:#000}
   </div>
 </div>
 
+<button class="box wchip" id="wChip" hidden aria-label="Meteo: apri i comandi"><span id="wChipT">--</span><span class="wchipleg" id="wChipLeg"></span></button>
+
 <div class="box stats" id="stats">Distanza 0.00 NM<br>Vmax 0.0 kn<br>Tempo 0:00:00</div>
 
 <button id="fab" aria-label="Apri il menu dei comandi" aria-expanded="false" aria-controls="drawer"><span class="fab-ic"></span>Menu<span class="rec" id="fabRec"></span></button>
@@ -161,6 +180,19 @@ select.sel option{color:#000}
   <button id="start">Avvia GPS</button>
   <button id="wpbtn">Waypoint</button>
   <button id="windBtn">Meteo</button>
+<div class="wpanel" id="wpanel">
+  <div class="wrow2">
+    <span class="seg" id="wSeg"><button data-m="wind" class="on">Vento</button><button data-m="waves">Onde</button></span>
+    <span class="wdate"><input type="date" id="wDate" aria-label="Data della previsione"><button id="wToday" class="on">Oggi</button></span>
+  </div>
+  <div class="wrow2"><span id="wTime">--</span><span class="wdate"><select id="wModel"></select><button id="wKeyBtn" title="Chiave API Open-Meteo" aria-label="Chiave API Open-Meteo">API</button></span></div>
+  <div class="wrow"><button id="wPrev">◀</button><input type="range" id="wSlider" min="0" max="0" value="0" aria-label="Ora della previsione"><button id="wNext">▶</button></div>
+  <div class="wleg" id="wLeg"></div>
+  <div class="wscale" id="wScale"></div>
+  <div class="wstat" id="wStat"></div>
+  <div class="wquota" id="wQuota" aria-live="polite"></div>
+</div>
+  <button id="aisBtn">AIS (imbarcazioni in zona)</button>
   <button id="follow" class="on">Segui</button>
   <button id="up">Nord in alto</button>
   <button id="night">Notte</button>
@@ -172,17 +204,11 @@ select.sel option{color:#000}
 </div>
 </nav>
 
-<div class="box wpanel" id="wpanel">
-  <div class="wrow2">
-    <span class="seg" id="wSeg"><button data-m="wind" class="on">Vento</button><button data-m="waves">Onde</button></span>
-    <span class="wdate"><input type="date" id="wDate" aria-label="Data della previsione"><button id="wToday" class="on">Oggi</button></span>
-  </div>
-  <div class="wrow2"><span id="wTime">--</span><span class="wdate"><select id="wModel"></select><button id="wKeyBtn" title="Chiave API Open-Meteo" aria-label="Chiave API Open-Meteo">API</button></span></div>
-  <div class="wrow"><button id="wPrev">◀</button><input type="range" id="wSlider" min="0" max="0" value="0" aria-label="Ora della previsione"><button id="wNext">▶</button></div>
-  <div class="wleg" id="wLeg"></div>
-  <div class="wscale" id="wScale"></div>
-  <div class="wstat" id="wStat"></div>
-  <div class="wquota" id="wQuota" aria-live="polite"></div>
+
+<div class="aisp" id="aisPanel" hidden role="dialog" aria-label="Imbarcazioni AIS in zona">
+  <div class="aish"><div><b>AIS · imbarcazioni in zona</b><div class="aiss" id="aisSub">Mappa di VesselFinder</div></div><button id="aisClose">Chiudi</button></div>
+  <div class="aisb" id="aisBody"></div>
+  <p class="aisn">Dati AIS da ricevitori a terra di VesselFinder: servono rete e copertura costiera, le posizioni possono essere in ritardo e non tutte le barche trasmettono l'AIS. Non sostituisce la guardia e il radar.</p>
 </div>
 
 <div class="sheet" id="setSheet">
@@ -272,6 +298,7 @@ const NMScale = L.Control.extend({
   }
 });
 new NMScale().addTo(map);
+map.attributionControl.setPosition('bottomleft');   // a sinistra, così il pulsante Menu non copre i crediti delle carte
 
 const boatSvg = `<svg width="34" height="34" viewBox="0 0 34 34"><path d="M17 2 L26 30 L17 24 L8 30 Z" fill="#ffb703" stroke="#0b2540" stroke-width="2"/></svg>`;
 const boat = L.marker([0,0], {icon:L.divIcon({className:'', html:`<div class="boat" id="boat">${boatSvg}</div>`, iconSize:[34,34], iconAnchor:[17,17]}), zIndexOffset:1000});
@@ -916,6 +943,7 @@ map.on('movestart', stopScie);
 const wLabel = t => new Date(t).toLocaleString('it-IT', {weekday:'short', day:'numeric', month:'short', hour:'2-digit', minute:'2-digit'});
 function updWindUI(){
   $('wpanel').classList.toggle('show', windOn); $('windBtn').classList.toggle('on', windOn);
+  updChip();
   updQuota();
   layoutBottom();
   if (!windOn) return;
@@ -939,6 +967,13 @@ function updWindUI(){
   $('wStat').textContent = wErr || (any ? `${src} · ${when} · tocca la carta per scegliere un punto`
     : wMode === 'wind' ? 'Nessun dato per questa zona o data con questo modello. Prova «Automatico».'
                        : 'Nessun dato sulle onde per questa zona o data.');
+}
+function updChip(){
+  $('wChip').hidden = !windOn;
+  if (!windOn) return;
+  const lay = LAYERS[wMode], g = grids[wMode], ok = g && g.date === wDate && (wMode === 'waves' || g.model === wModel);
+  $('wChipT').textContent = lay.name + ' · ' + (ok ? wLabel(g.times[gIdx(g)]) : 'in attesa dei dati');
+  $('wChipLeg').innerHTML = `<span>0</span><i style="background:linear-gradient(90deg,${Array.from({length:7}, (_, i) => lColor(wMode, lay.legMax * i / 6, 1)).join(',')})"></i><span>${lay.legMax}+ ${lay.unit}</span>`;
 }
 function setWIdx(k){
   const g = grids[wMode]; if (!g) return;
@@ -1232,6 +1267,26 @@ $('setBtn').onclick = openSet;
 $('setClose').onclick = closeSet;
 loadCharts();
 
+// ================= AIS: mappa ufficiale incorporabile di VesselFinder =================
+// Senza ricevitore AIS a bordo, i servizi gratuiti non si possono interrogare da una web app;
+// VesselFinder offre una mappa da inserire nei siti con il suo codice: la carichiamo in un riquadro dedicato.
+function openAis(){
+  const c = last ? {lat:last.lat, lon:last.lon} : (() => { const m = map.getCenter(); return {lat:m.lat, lon:m.lng}; })();
+  $('aisPanel').hidden = false;
+  $('aisSub').textContent = `Centrata su ${dm(c.lat, 'N', 'S')} ${dm(c.lon, 'E', 'W')}${last ? ' (la tua posizione)' : ' (centro della carta)'}`;
+  if (!navigator.onLine) { $('aisBody').innerHTML = '<p style="padding:16px;color:var(--dim)">Serve una connessione internet per vedere le imbarcazioni AIS.</p>'; return; }
+  const h = Math.max(240, $('aisBody').clientHeight || (window.innerHeight - 160));
+  const fr = document.createElement('iframe');
+  fr.title = 'Mappa AIS VesselFinder'; fr.setAttribute('allow', 'fullscreen');
+  fr.srcdoc = `<!DOCTYPE html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><style>html,body{margin:0;height:100%;background:#0d2a45}</style></head><body>
+<script>var width="100%";var height="${h}";var latitude="${c.lat.toFixed(4)}";var longitude="${c.lon.toFixed(4)}";var zoom="11";var names=true;<\/script>
+<script src="https://www.vesselfinder.com/aismap.js"><\/script></body></html>`;
+  $('aisBody').innerHTML = ''; $('aisBody').appendChild(fr);
+}
+function closeAis(){ $('aisPanel').hidden = true; $('aisBody').innerHTML = ''; }
+$('aisBtn').onclick = openAis;
+$('aisClose').onclick = closeAis;
+
 // ================= CONDIVISIONE ROTTA =================
 // La rotta viaggia dentro il link (#r=...): nessun server, chiunque abbia il link la vede.
 function b64u(str){ let bin = ''; new TextEncoder().encode(str).forEach(b => bin += String.fromCharCode(b));
@@ -1336,12 +1391,10 @@ $('imGpx').onchange = async e => {
 // tiene il riquadro statistiche sopra la barra dei pulsanti, anche quando va a capo
 function layoutBottom(){
   const fb = $('fab').getBoundingClientRect(), base = Math.max(0, window.innerHeight - fb.top) + 6;
-  const ph = windOn ? $('wpanel').offsetHeight + 6 : 0;
-  $('wpanel').style.bottom = base + 'px';
-  $('stats').style.bottom = (base + ph) + 'px';
+  $('stats').style.bottom = base + 'px';
 }
 const barRo = new ResizeObserver(layoutBottom);
-barRo.observe($('fab')); barRo.observe($('wpanel'));
+barRo.observe($('fab'));
 window.addEventListener('resize', layoutBottom);
 
 // Menu laterale: i comandi restano nascosti finché non servono
@@ -1351,12 +1404,15 @@ function setDrawer(open){
   if (open) $('drClose').focus();
 }
 $('fab').onclick = () => setDrawer(true);
+$('wChip').onclick = () => { setDrawer(true); setTimeout(() => $('wpanel').scrollIntoView({block:'nearest'}), 250); };
 $('scrim').onclick = $('drClose').onclick = () => setDrawer(false);
-document.addEventListener('keydown', e => { if (e.key === 'Escape') setDrawer(false); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape') { setDrawer(false); if (!$('aisPanel').hidden) closeAis(); } });
 // dopo un comando il menu si chiude (tranne il primo tocco di «Cancella», che chiede conferma)
 $('bar').addEventListener('click', e => {
   const b = e.target.closest('button, a'); if (!b) return;
   if (b.id === 'clear' && clearArmed) return;
+  if (b.closest('#wpanel')) return;
+  if (b.id === 'windBtn' && windOn) return;
   setTimeout(() => setDrawer(false), 120);
 });
 $('manual').addEventListener('click', () => {
